@@ -1,106 +1,70 @@
 #include "rw_pages.hpp"
 
-#include "lib/util/sys/cur_proc_handle.hpp"
+#include "lib/util/sys/kaihen_ro.hpp"
 #include <cstring>
-#include <algorithm>
-#include <functional>
+#include <cstdlib>
+
+/* kaiHEN port.
+ *
+ * Upstream maps a second, writable view of the code pages with
+ * svcMapProcessMemory, so writes through GetRw() land in the code at once.
+ * A retail game may not use that syscall under kaiHEN, so instead:
+ *   - GetRw() points at a private copy of the range ("shadow"),
+ *   - Flush() sends the copy to kaiHEN's RO with WriteCode, which writes it
+ *     into the code and keeps caches coherent,
+ *   - the destructor flushes too, so short-lived RwPages (hook sites) commit
+ *     when they go out of scope, as before.
+ * Every user of RwPages in this mod writes through GetRw() and then flushes or
+ * destroys the object, so the behavior is the same, only delayed to the flush. */
 
 namespace exl::util {
 
-    template<typename Callback>
-    static void ForEachMemRange(Callback callback, uintptr_t start_address, size_t length) {
-        const uintptr_t end = start_address + length;
-        /* Setup variables. */
-        MemoryInfo meminfo {
-            .addr = start_address
-        };
-        u32 pageinfo;
-
-        do {
-            /* Query next range. */
-            R_ABORT_UNLESS(svcQueryMemory(&meminfo, &pageinfo, meminfo.addr + meminfo.size));
-
-            /* Calculate offset into the range we are mapping. */
-            uintptr_t offset = std::max(meminfo.addr, start_address) - start_address;
-            /* Determine the address we will be working on. */
-            uintptr_t current_address = start_address + offset;
-            /* Determine the length of the range we will be working on. */
-            uintptr_t current_length = std::min(end, meminfo.addr + meminfo.size) - current_address;
-
-            /* Call provided callback. */
-            callback(current_address, current_length, offset);
-
-        /* Exit once we've mapped enough pages. */
-        } while((meminfo.addr + meminfo.size) < end);
-    }
-
-    RwPages::RwPages(uintptr_t ro, size_t size)  {
-        /* Initialize the claim with what we know. */
+    RwPages::RwPages(uintptr_t ro, size_t size) {
         m_Claim = {
             .m_Ro = ro,
             .m_Size = size,
         };
 
-        /* Get const ref to claim. */
-        const auto& claim = GetClaim();
+        void* shadow = std::malloc(size);
+        EXL_ASSERT(shadow != nullptr);
+        std::memcpy(shadow, reinterpret_cast<const void*>(ro), size);
+        m_Claim.m_Rw = reinterpret_cast<uintptr_t>(shadow);
+        m_Claim.m_RwReserve = nullptr;
 
-        /* Find space for the corresponding rw region. */
-        uintptr_t alignedRw = (uintptr_t) virtmemFindAslr(claim.GetAlignedSize(), 0);
-        EXL_ASSERT(alignedRw != 0);
-
-        /* Reserve rw region. */
-        auto reserve = virtmemAddReservation((void*)alignedRw, claim.GetAlignedSize());
-        EXL_ASSERT(reserve != NULL);
-        m_Claim.m_RwReserve = reserve;
-
-        auto procHandle = proc_handle::Get();
-
-        /* Iterate through every range and map. */
-        ForEachMemRange(
-            [alignedRw, procHandle](uintptr_t address, uintptr_t size, uintptr_t offset) {
-                void* rw = (void*) (alignedRw + offset);
-                u64 ro = address;
-
-                R_ABORT_UNLESS(svcMapProcessMemory(rw, procHandle, ro, size));
-            }
-        , claim.GetAlignedRo(), claim.GetAlignedSize());
-
-        /* Setup RW pointer to match same physical location of RX. */
-        m_Claim.m_Rw = alignedRw + (ro - claim.GetAlignedRo());
-
-        /* Ensure the data at the different mapping is the same. */
-        EXL_ASSERT(memcmp((void*)claim.m_Ro, (void*)claim.m_Rw, size) == 0);
+        /* Open the RO session early, so a missing kaiHEN shows at once. */
+        R_ABORT_UNLESS(kaihen::Initialize());
     }
 
     void RwPages::Flush() {
         const auto& claim = GetClaim();
-        armDCacheFlush((void*)claim.GetAlignedRw(), claim.GetAlignedSize());
-        armICacheInvalidate((void*)claim.GetAlignedRw(), claim.GetAlignedSize());
+        if (!claim.m_Rw || !claim.m_Size)
+            return;
+        /* Only send what changed: hook pools are written a little at a time. */
+        const u8* ro = reinterpret_cast<const u8*>(claim.m_Ro);
+        const u8* rw = reinterpret_cast<const u8*>(claim.m_Rw);
+        size_t i = 0;
+        while (i < claim.m_Size) {
+            if (ro[i] == rw[i]) { i++; continue; }
+            size_t start = i & ~size_t(3);
+            size_t end = i;
+            /* Extend the run, tolerating short equal gaps so one request
+             * covers a whole patch. */
+            size_t same = 0;
+            while (end < claim.m_Size && same < 16) {
+                if (ro[end] == rw[end]) same++; else same = 0;
+                end++;
+            }
+            end -= same;
+            end = (end + 3) & ~size_t(3);
+            if (end > claim.m_Size) end = claim.m_Size;
+            R_ABORT_UNLESS(kaihen::WriteCode(claim.m_Ro + start, rw + start, end - start));
+            i = end;
+        }
     }
 
     RwPages::~RwPages() {
-        /* Only unclaim if this is the owner. */
-        if(!m_Owner) return;
-
-        const auto& claim = GetClaim();
-
-        /* Flush data. */
-        armDCacheFlush((void*)claim.m_Rw, claim.m_Size);
-        armICacheInvalidate((void*)claim.m_Ro, claim.m_Size);
-
-        auto procHandle = proc_handle::Get();
-        
-        /* Iterate through every range and unmap. */
-        ForEachMemRange(
-            [&claim, procHandle](uintptr_t address, uintptr_t size, uintptr_t offset) {
-                void* rw = reinterpret_cast<void*>(claim.GetAlignedRw() + offset);
-                u64 ro = address;
-
-                R_ABORT_UNLESS(svcUnmapProcessMemory(rw, procHandle, ro, size));
-            }
-        , m_Claim.GetAlignedRo(), m_Claim.GetAlignedSize());
-
-        /* Free RW reservation. */
-        virtmemRemoveReservation(claim.m_RwReserve);
+        if (!m_Owner) return;
+        Flush();
+        std::free(reinterpret_cast<void*>(m_Claim.m_Rw));
     }
 };

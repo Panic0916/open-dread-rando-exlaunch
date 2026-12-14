@@ -1,3 +1,32 @@
+# kaiHEN (Switch 2) port
+
+This branch (`kaihen-switch2`) runs open-dread-rando-exlaunch on a Nintendo Switch 2
+with [kaiHEN](https://github.com/ouncebrew/kaihen) 20261201 or newer, tested with
+Metroid Dread 2.1.0 and the Metroid Bread Archipelago world.
+
+kaiHEN keeps the game's signed `main.npdm`, so the game may not call the syscalls
+exlaunch normally uses to write code (`svcMapProcessMemory`, and the IPC trick for
+its own process handle needs `svcCreateSession`). kaiHEN's RO service (`ldr:ro`)
+offers `WriteCode` (command 65018), which writes into the caller's own static code.
+
+Changes from upstream:
+
+- `source/lib/util/sys/kaihen_ro.cpp/.hpp` (new): opens `ldr:ro` through the game
+  SDK's `nn::sm` (the game already holds the process's `sm:` connection), attaches
+  the process (65019) and sends `WriteCode`.
+- `source/lib/util/sys/rw_pages.cpp`: `RwPages` keeps a private copy of its range;
+  `Flush()` and the destructor send the changed bytes with `WriteCode`.
+  Hooks and the JIT pools work as before.
+- `source/lib/patch/patcher_impl.hpp`: the whole-module patcher is not set up
+  (it would copy ~20 MB; open-dread-rando does not use `exl::patch`).
+
+Install `subsdk9` to `sdmc:/kaihen/contents/010093801237C000/exefs/subsdk9`, without a
+`main.npdm` (kaiHEN ignores one that differs from the game's). Patch the randomizer
+in pkg mode (`mod_category: "pkg"`), since this setup does not rely on loose-file
+replacement. This branch only works on kaiHEN; use upstream for Atmosphere and Ryujinx.
+
+Build as upstream does (devkitA64, `make`), for example in the `devkitpro/devkita64` image.
+
 # Dread Remote Lua
 A further modification of Dread depackager, that makes the game listen to a socket, running any lua code sent to it.
 

@@ -13,10 +13,10 @@ namespace exl::patch {
         inline const util::RwPages& GetRwPages() { return util::GetReference(s_Storage); }
 
         inline void InitPatcherImpl() {
-            auto& mod = util::GetMainModuleInfo();
-            auto start = mod.m_Total.m_Start;
-            auto size = mod.m_Rodata.GetEnd() - start;
-            util::ConstructAt(s_Storage, start, size);
+            /* kaiHEN port: RwPages keeps a private copy of its range, and
+             * main's .text+.rodata is ~20 MB, far more than the fake heap.
+             * open-dread-rando never uses exl::patch (only hooks), so the
+             * patcher is left unset. Do not use exl::patch in this build. */
         }
     };
 
