@@ -189,9 +189,8 @@ HOOK_DEFINE_TRAMPOLINE(LuaRegisterGlobals) {
     static void Callback(lua_State* L) {
         Orig(L);
 
-        nn::oe::DisplayVersion dispVer;
-        nn::oe::GetDisplayVersion(&dispVer);
-        lua_pushstring(L, dispVer.displayVersion);
+        /* From main's build ID: the display version is the donor's under BreRun. */
+        lua_pushstring(L, odr::offsets::GetGameVersionString());
         lua_setglobal(L, "GameVersion");
 
         lua_pushcfunction(L, luaopen_debug);

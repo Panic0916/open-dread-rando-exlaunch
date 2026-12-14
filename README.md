@@ -19,6 +19,11 @@ Changes from upstream:
   Hooks and the JIT pools work as before.
 - `source/lib/patch/patcher_impl.hpp`: the whole-module patcher is not set up
   (it would copy ~20 MB; open-dread-rando does not use `exl::patch`).
+- `source/program/offsets.cpp`, `main.cpp`: the game version comes from `main`'s
+  GNU build ID instead of the display version. Launchers such as NX2 BreRun run
+  Dread in place of another installed game (the donor), and the display version is
+  then the donor's: a 2.1.0 game was given 1.0.0 hook offsets and crashed at boot.
+  The `GameVersion` Lua global uses the same detection.
 
 Install `subsdk9` to `sdmc:/kaihen/contents/010093801237C000/exefs/subsdk9`, without a
 `main.npdm` (kaiHEN ignores one that differs from the game's). Patch the randomizer

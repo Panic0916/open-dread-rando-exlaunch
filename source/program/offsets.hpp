@@ -16,8 +16,12 @@ namespace odr::offsets {
 		V2_1_0,
 	};
 
-	/** Reads the game's display version on first use. Unknown versions count as 1.0.0. */
+	/** Identifies the game from main's build ID on first use (display version if the ID is
+	 *  unknown). Unknown versions count as 1.0.0. */
 	GameVersion GetGameVersion();
+
+	/** "2.1.0" or "1.0.0" from main's build ID, else the display version. */
+	const char* GetGameVersionString();
 
 	/** One offset struct per supported game version. */
 	template<typename T>
