@@ -40,6 +40,9 @@ for nx2-flow and NX2 BreRun. Made for [Metroid Bread](https://github.com/Panic09
 based on [Dummydud3's world](https://github.com/Dummydud3/metroid-dread-apworld). Unofficial; not affiliated
 with Nintendo, MercurySteam or the projects above.
 
+Use of AI: this port was written with Claude, Anthropic's AI assistant, working with Panic0916, and tested
+on a real Switch 2 (game card and NX2 BreRun) before release.
+
 # Dread Remote Lua
 A further modification of Dread depackager, that makes the game listen to a socket, running any lua code sent to it.
 
