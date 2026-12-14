@@ -32,6 +32,14 @@ replacement. This branch only works on kaiHEN; use upstream for Atmosphere and R
 
 Build as upstream does (devkitA64, `make`), for example in the `devkitpro/devkita64` image.
 
+Credits for this port: [randovania/open-dread-rando-exlaunch](https://github.com/randovania/open-dread-rando-exlaunch)
+and its contributors (everything below), [shadowninja108's exlaunch](https://github.com/shadowninja108/exlaunch),
+[ouncebrew's kaiHEN](https://github.com/ouncebrew/kaihen) (the RO commands this port uses, modelled on its
+`attach` module), and [Olmectron](https://github.com/Olmectron) / [byizmysh](https://github.com/byizmysh/nx2-brerun)
+for nx2-flow and NX2 BreRun. Made for [Metroid Bread](https://github.com/Panic0916/metroid-dread-apworld),
+based on [Dummydud3's world](https://github.com/Dummydud3/metroid-dread-apworld). Unofficial; not affiliated
+with Nintendo, MercurySteam or the projects above.
+
 # Dread Remote Lua
 A further modification of Dread depackager, that makes the game listen to a socket, running any lua code sent to it.
 
